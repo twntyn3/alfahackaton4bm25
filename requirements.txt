@@ -18,7 +18,7 @@ Pillow>=9.4.0
 
 # PyTorch stack (install CUDA build)
 torch>=2.1.0
-faiss-gpu>=1.8.0
+
 
 # Retrieval & indexing
 bm25s[core]==0.2.1

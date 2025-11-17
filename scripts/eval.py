@@ -38,7 +38,7 @@ from src.reranker import Reranker
 from src.reranker_ensemble import RerankerEnsemble
 from src.retriever import HybridRetriever
 from src.utils import get_timestamp, logger, resolve_device
-
+from src.retriever_bm25s_impl import BM25sWrapper
 
 def load_config(config_path: str) -> dict:
     """Load YAML configuration file."""
@@ -122,20 +122,22 @@ def main():
         f"valid={validation_stats['valid']}, cleaned={validation_stats['cleaned']}, "
         f"removed={validation_stats['removed']}"
     )
+    
+
     if validation_stats['removed'] > 0:
         logger.warning(f"Removed {validation_stats['removed']} invalid questions")
     
+        # 🔧 DEBUG: ограничиваем кол-во вопросов для быстрого теста
+    MAX_QUESTIONS = 3
+    questions = questions[:MAX_QUESTIONS]
+    logger.info(f"DEBUG: limiting to first {len(questions)} questions for fast test")
+
     # initialize retriever
-    logger.info("Initializing hybrid retriever (FAISS + FlashRAG bm25s)...")
-    # find FAISS index and optional meta
-    faiss_path = Path(config["indexes"]["faiss_dir"])
-    faiss_index_files = list(faiss_path.glob("*.index"))
-    if not faiss_index_files:
-        raise FileNotFoundError(f"No FAISS index found in {faiss_path}")
-    faiss_index_path = faiss_index_files[0]
-    faiss_meta_path = faiss_path / "faiss_meta.json"
-    if not faiss_meta_path.exists():
-        faiss_meta_path = None
+    logger.info("Initializing BM25-only retriever (FAISS disabled for local debug)...")
+
+    # В BM25-only режиме FAISS индекс нам вообще не нужен
+    faiss_index_path = None
+    faiss_meta_path = None
 
     bm25_corpus_path = bm25_corpus_override or str(Path(bm25_dir) / "chunks.jsonl")
     embeddings_config = models_config["embeddings"]
@@ -144,30 +146,12 @@ def main():
     text_processing = config.get("text_processing", {})
     normalization_mode = text_processing.get("normalization_mode", "smart")
     
-    retriever = HybridRetriever(
-        faiss_index_path=str(faiss_index_path),
-        faiss_meta_path=str(faiss_meta_path) if faiss_meta_path else None,
-        bm25_index_dir=bm25_dir,
-        bm25_corpus_path=bm25_corpus_path,
-        embedding_model_name=embeddings_config["model_name"],
-        device=embedding_device,
-        normalize_embeddings=embeddings_config.get("normalize_embeddings", True),
-        query_batch_size=retrieval_config.get("batch_size", embeddings_config.get("batch_size", 32)),
-        weight_dense=retrieval_config.get("hybrid_weight_dense", 0.6),
-        weight_bm25=retrieval_config.get("hybrid_weight_bm25", 0.4),
-        fusion_method=retrieval_config.get("fusion_method", "rrf"),
-        rrf_k=retrieval_config.get("rrf_k", 60),
-        enhance_numerics=retrieval_config.get("enhance_numerics", True),
-        normalization_mode=normalization_mode,
-        min_score_threshold=retrieval_config.get("min_score_threshold", 0.0),
-        filter_by_document_type=retrieval_config.get("filter_by_document_type", False),
-        prefer_table_chunks=retrieval_config.get("prefer_table_chunks", False),
-        embedding_fp16=embeddings_config.get("use_fp16", False),
-        faiss_use_gpu=faiss_config.get("use_gpu", False),
-        faiss_gpu_device=faiss_config.get("gpu_device"),
-        faiss_use_fp16=faiss_config.get("use_float16", False),
+    from src.retriever_bm25 import PureBM25Retriever
+
+    retriever =  BM25sWrapper(
+        bm25_corpus_path="data/processed/chunks.jsonl",
+        k_retrieve=180,
     )
-    
     num_workers = max(1, retrieval_config.get("num_workers", 4))
 
     faiss_gpu_active = getattr(retriever, "faiss_use_gpu", False)
@@ -349,10 +333,7 @@ def main():
                     f"Diagnostic (first batch): Recall@50 before rerank = {recall_at_50_before_rerank:.4f} "
                     f"(computed over {queries_with_gt} queries with ground truth)"
                 )
-            else:
-                logger.warning("No queries with ground truth in first batch, skipping recall@50 diagnostic")
-            diagnostic_recall_computed = True
-        
+            
         reranked_batch = [cands[:k_final] for cands in batch_candidates]
         
         if reranker:

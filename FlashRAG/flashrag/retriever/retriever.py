@@ -8,7 +8,42 @@ import warnings
 from typing import List, Dict, Union
 import functools
 from tqdm import tqdm
-import faiss
+from flashrag.utils.utils import get_device
+
+from flashrag.utils.utils import get_device
+
+# --- SAFE FAISS IMPORT FOR MAC/NO-FAISS ENV -------------------------------
+# Мы пытаемся импортировать faiss. Если его нет (macOS, Python 3.13 и т.п.),
+# создаём заглушку, чтобы вызовы типа faiss.omp_set_num_threads(1) не падали.
+
+class _DummyFaiss:
+    def __getattr__(self, name):
+        # Любой атрибут (включая omp_set_num_threads, IndexFlatL2 и пр.)
+        # превращаем в функцию-заглушку, которая просто ничего не делает
+        def _dummy(*args, **kwargs):
+            return None
+        return _dummy
+
+try:
+    import faiss as _real_faiss  # type: ignore
+except ImportError:
+    _real_faiss = _DummyFaiss()
+
+faiss = _real_faiss
+
+# На CPU можно попытаться ограничить потоки, но только если реальный faiss есть
+if not isinstance(faiss, _DummyFaiss) and get_device() == "cpu":
+    try:
+        faiss.omp_set_num_threads(1)
+    except Exception:
+        # Если вдруг у faiss нет omp_set_num_threads или он отвалился — просто игнорим
+        pass
+# -------------------------------------------------------------------------
+faiss.omp_set_num_threads(1)
+if not isinstance(faiss, _DummyFaiss):
+    faiss.omp_set_num_threads(1)
+
+
 import copy
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor, as_completed

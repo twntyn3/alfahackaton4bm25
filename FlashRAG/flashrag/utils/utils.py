@@ -241,34 +241,6 @@ def ensure_cuda_device(device_index: int) -> None:
     _check_cuda_kernels(device_index)
 
 
-def get_device() -> str:
-    """Return the CUDA device if kernels are available, otherwise halt with an explicit warning."""
-    global _CACHED_DEVICE
-    if _CACHED_DEVICE is not None:
-        return _CACHED_DEVICE
-
-    available, availability_warnings = _run_with_warning_capture(torch.cuda.is_available)
-
-    for warn_record in availability_warnings:
-        message = str(warn_record.message)
-        if "not compatible" in message or "cuda capability" in message:
-            _emit_and_fail(
-                f"CUDA runtime reported an incompatible GPU: {message}. "
-                "Install a PyTorch build compiled for your GPU's compute capability."
-            )
-
-    if not available:
-        _emit_and_fail(
-            "CUDA was requested but torch.cuda.is_available() is False. "
-            "Verify NVIDIA drivers and install a GPU-enabled PyTorch build."
-        )
-
-    try:
-        device_index = torch.cuda.current_device()
-    except Exception:  # pragma: no cover - hardware dependent
-        device_index = 0
-
-    _check_cuda_kernels(device_index)
-
-    _CACHED_DEVICE = f"cuda:{device_index}"
-    return _CACHED_DEVICE
+def get_device():
+    # Для локального запуска на Mac: всегда CPU
+    return "cpu"

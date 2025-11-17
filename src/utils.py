@@ -44,7 +44,7 @@ except ModuleNotFoundError as exc:  # pragma: no cover - runtime environment spe
             raise
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.DEBUG,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=[logging.StreamHandler(sys.stdout)],
     force=True  # force reconfiguration
@@ -114,37 +114,31 @@ def _parse_cuda_device(requested: str) -> Optional[int]:
     return None
 
 
-def resolve_device(preferred: Optional[str] = None, fallback: str = "cuda") -> str:  # noqa: ARG002
-    """Resolve a CUDA device preference. CPU execution is not supported."""
-    pref = (preferred or "auto").lower()
-    if pref in {"cpu", "cpu:0"}:
-        raise GPUMisconfigurationError(
-            "CPU execution is disabled for this project. A compatible CUDA device is required."
+from typing import Optional
+import logging
+
+logger = logging.getLogger(__name__)
+
+def resolve_device(device: Optional[str] = None) -> str:
+    """
+    Локальный хак для разработки/отладки на машине без CUDA (Mac и т.п.).
+    Всегда возвращаем 'cpu' и НИКОГДА не бросаем GPUMisconfigurationError.
+    """
+    if device is None or device == "auto":
+        logger.info("Device auto-detection: forcing CPU for local run.")
+        return "cpu"
+
+    dev = str(device).lower()
+    if dev.startswith("cuda") or dev.startswith("gpu"):
+        logger.warning(
+            f"CUDA/GPU device '{device}' запрошен, но в локальном режиме принудительно используем CPU."
         )
+        return "cpu"
 
-    if torch is None:
-        raise GPUMisconfigurationError("PyTorch is not available; cannot resolve a CUDA device.")
+    # Всё остальное тоже считаем CPU
+    logger.info(f"Using explicit device '{device}', but mapping it to CPU for local run.")
+    return "cpu"
 
-    if pref == "auto":
-        return get_device()
-
-    if pref.startswith("cuda"):
-        base_device = get_device()
-        if ":" not in pref:
-            return base_device
-        idx = _parse_cuda_device(pref)
-        if idx is None:
-            return base_device
-        if idx >= torch.cuda.device_count():  # type: ignore[arg-type]
-            raise GPUMisconfigurationError(
-                f"Requested CUDA device cuda:{idx} but only {torch.cuda.device_count()} device(s) detected."
-            )
-        ensure_cuda_device(idx)
-        return f"cuda:{idx}"
-
-    raise GPUMisconfigurationError(
-        f"Unsupported device preference '{preferred}'. Use 'auto' or 'cuda[:id]'."
-    )
 
 
 def supports_fp16(device: str) -> bool:
