@@ -15,6 +15,15 @@ outputs:
   reports_dir: outputs/reports
   logs_dir: outputs/logs
 
+reranker:
+    enabled: true
+    model_name: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    batch_size: 12  
+retriever:
+  dense: null        # <—— полностью вырубаем dense retriever
+  bm25:
+    bm25_dir: indexes/bm25
+
 retrieval:
   k_retrieve: 180  # retrieve top-k candidates before reranking (increased for better recall)
   k_rerank: 55  # number of candidates passed to the reranker (increased for better quality)
